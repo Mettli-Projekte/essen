@@ -83,7 +83,7 @@ input:focus-visible,button:focus-visible{outline:3px solid #7DA31A;outline-offse
     ev.preventDefault(); const k = $("#anmelden button"); k.disabled = true; $("#meldung").textContent = "";
     try {
       const a = await anfrage("token?grant_type=password", { email: $("#mail").value.trim(), password: $("#wort").value }), d = await a.json().catch(() => ({}));
-      if (!a.ok) return $("#meldung").textContent = a.status === 429 ? "Zu viele Versuche. Warte ein paar Minuten." : a.status < 500 ? "E-Mail oder Passwort stimmt nicht." : "Der Server antwortet nicht. Versuch es später noch einmal.";
+      if (!a.ok) return $("#meldung").textContent = a.status === 429 ? "Zu viele Versuche. Warte ein paar Minuten." : d.error_code === "invalid_credentials" ? "E-Mail oder Passwort stimmt nicht." : a.status < 500 ? `Anmeldung nicht möglich (Fehler ${a.status}${d.error_code ? ", " + d.error_code : ""}). Das liegt nicht am Passwort.` : "Der Server antwortet nicht. Versuch es später noch einmal.";
       if (localStorage.getItem(WER) && localStorage.getItem(WER) !== d.user.id) await raeumen();
       merke(d); localStorage.setItem(WER, d.user.id); $("#wort").value = ""; await start();
     } catch { $("#meldung").textContent = "Keine Verbindung zum Server."; } finally { k.disabled = false; }
