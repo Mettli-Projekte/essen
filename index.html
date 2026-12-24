@@ -8,8 +8,8 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F5F4EF">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="symbol.png">
-<link rel="apple-touch-icon" href="symbol.png">
+<link rel="icon" href="symbol-192.png">
+<link rel="apple-touch-icon" href="symbol-192.png">
 <title>Anmelden</title>
 <style>
 *{box-sizing:border-box}
@@ -40,7 +40,7 @@ input:focus-visible,button:focus-visible{outline:3px solid #7DA31A;outline-offse
   "use strict";
   const ORT = "https://bmqxtxihhxpeiuiibjkd.supabase.co", SCHLUESSEL = "sb_publishable_KGu5itBKbGh2pxsZMvLZ6A__O_KN70m", SITZUNG = "essensplaner-sitzung", WER = "essensplaner-wer", LAGER = "essensplaner", APP = new URL("app", location.href).href;
   const $ = s => document.querySelector(s), les = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-  let s = les(SITZUNG);
+  let s = les(SITZUNG), installierbar = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); installierbar = e; });
   const raeumen = async () => { for (const k of Object.keys(localStorage)) if (k.startsWith("essensplaner")) localStorage.removeItem(k); await caches.delete(LAGER); };
   const anfrage = (pfad, inhalt, token) => fetch(`${ORT}/auth/v1/${pfad}`, { method: "POST", headers: { apikey: SCHLUESSEL, "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(inhalt || {}) });
   const merke = d => { s = { a: d.access_token, r: d.refresh_token, bis: Date.now() + (d.expires_in - 60) * 1000, id: d.user.id, mail: d.user.email }; localStorage.setItem(SITZUNG, JSON.stringify(s)); };
@@ -75,9 +75,11 @@ input:focus-visible,button:focus-visible{outline:3px solid #7DA31A;outline-offse
     if (!da) try { warte("App wird geladen, etwa 6 MB …"); await aktualisiere(); da = await lager.match(APP); }
     catch (e) { return e.anmelden ? formular(e.message) : warte(e.status >= 400 && e.status < 500 ? "Für dieses Konto ist keine App da. Es ist nicht freigeschaltet, oder die App wurde noch nicht hochgeladen." : "Keine Verbindung. Die App muss einmal online geladen werden.", true); }
     const text = await da.text();
-    window.KONTO = { ort: ORT, schluessel: SCHLUESSEL, mail: s.mail, token, aktualisiere, lager: LAGER,
+    window.KONTO = { ort: ORT, schluessel: SCHLUESSEL, mail: s.mail, token, aktualisiere, lager: LAGER, installierbar,
       async abmelden() { try { await anfrage("logout?scope=local", {}, await token()); } catch { /* offline: dann nur hier */ } await raeumen(); location.reload(); } };
-    document.open(); document.write(text); document.close();
+    /* Die App ersetzt die ganze Seite, deshalb müssen die Angaben zum Installieren mit hinein */
+    const kopf = [...document.querySelectorAll("link[rel=manifest],link[rel=icon],link[rel=apple-touch-icon],meta[name=robots],meta[name=referrer]")].map(x => x.outerHTML).join("");
+    document.open(); document.write(text.replace("<head>", () => "<head>" + kopf)); document.close();
   }
   $("#anmelden").addEventListener("submit", async ev => {
     ev.preventDefault(); const k = $("#anmelden button"); k.disabled = true; $("#meldung").textContent = "";

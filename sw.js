@@ -1,5 +1,5 @@
 /* Hält nur die öffentliche Anmeldeseite für den Start ohne Netz bereit. App und Daten verwaltet die Seite selbst. */
-const LAGER = "essen-huelle-1", TEILE = ["./", "manifest.webmanifest", "symbol.png"];
+const LAGER = "essen-huelle-2", TEILE = ["./", "manifest.webmanifest", "symbol.png", "symbol-192.png"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(LAGER).then(c => c.addAll(TEILE))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith("essen-huelle-") && n !== LAGER).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
