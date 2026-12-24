@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self' data: blob: https://bmqxtxihhxpeiuiibjkd.supabase.co https://world.openfoodfacts.org; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F5F4EF">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="symbol.png">
+<link rel="apple-touch-icon" href="symbol.png">
+<title>Anmelden</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F5F4EF;color:#16301F;font:17px/1.45 system-ui,sans-serif;padding:24px}
+form,#warten{width:100%;max-width:340px}
+h1{font-size:28px;margin:0 0 18px}
+label{display:block;font-size:14px;color:#5E6B61;margin:0 0 14px}
+input{display:block;width:100%;margin-top:5px;padding:13px 14px;border:1px solid #C9C8BC;border-radius:14px;background:#fff;color:inherit;font:inherit}
+button{width:100%;min-height:50px;border:0;border-radius:25px;background:#16301F;color:#fff;font:600 17px system-ui,sans-serif}
+button:disabled{opacity:.55}
+input:focus-visible,button:focus-visible{outline:3px solid #7DA31A;outline-offset:2px}
+#meldung{color:#8A3B12;min-height:1.4em;margin:12px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<form id="anmelden" hidden>
+  <h1>Anmelden</h1>
+  <label>E-Mail<input type="email" id="mail" autocomplete="username" autocapitalize="none" required></label>
+  <label>Passwort<input type="password" id="wort" autocomplete="current-password" required></label>
+  <button>Anmelden</button>
+  <p id="meldung" role="alert"></p>
+</form>
+<div id="warten" hidden><p id="wartetext" role="status"></p><button id="nochmal" hidden>Noch einmal versuchen</button></div>
+<script>
+/* Öffentliche Hülle: nur Anmeldung. App und Daten liegen geschützt in Supabase. Der Schlüssel hier ist der öffentliche („publishable“). */
+(() => {
+  "use strict";
+  const ORT = "https://bmqxtxihhxpeiuiibjkd.supabase.co", SCHLUESSEL = "sb_publishable_KGu5itBKbGh2pxsZMvLZ6A__O_KN70m", SITZUNG = "essensplaner-sitzung", WER = "essensplaner-wer", LAGER = "essensplaner", APP = new URL("app", location.href).href;
+  const $ = s => document.querySelector(s), les = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  let s = les(SITZUNG);
+  const raeumen = async () => { for (const k of Object.keys(localStorage)) if (k.startsWith("essensplaner")) localStorage.removeItem(k); await caches.delete(LAGER); };
+  const anfrage = (pfad, inhalt, token) => fetch(`${ORT}/auth/v1/${pfad}`, { method: "POST", headers: { apikey: SCHLUESSEL, "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(inhalt || {}) });
+  const merke = d => { s = { a: d.access_token, r: d.refresh_token, bis: Date.now() + (d.expires_in - 60) * 1000, id: d.user.id, mail: d.user.email }; localStorage.setItem(SITZUNG, JSON.stringify(s)); };
+  const abgelaufen = () => Object.assign(new Error("Bitte neu anmelden."), { anmelden: true });
+  /* Gültigen Zugang liefern. Zwei offene Fenster dürfen sich beim Erneuern nicht in die Quere kommen, deshalb die Sperre. */
+  async function token(neu) {
+    const alt = s?.a; s = les(SITZUNG); if (!s) throw abgelaufen(); if (s.bis > Date.now() && !(neu && s.a === alt)) return s.a;
+    return navigator.locks.request(SITZUNG, async () => {
+      s = les(SITZUNG); if (!s) throw abgelaufen(); if (s.bis > Date.now() && !(neu && s.a === alt)) return s.a;
+      const a = await anfrage("token?grant_type=refresh_token", { refresh_token: s.r });
+      if (a.ok) { merke(await a.json()); return s.a; }
+      if (a.status >= 400 && a.status < 500 && a.status !== 429) { localStorage.removeItem(SITZUNG); s = null; throw abgelaufen(); }
+      throw new Error("Server antwortet nicht");
+    });
+  }
+  async function datei(name) {
+    const hole = async t => fetch(`${ORT}/storage/v1/object/authenticated/app/${name}`, { headers: { apikey: SCHLUESSEL, Authorization: `Bearer ${t}` }, cache: "no-store" });
+    let a = await hole(await token()); if (a.status === 401 || a.status === 403) a = await hole(await token(true)); if (!a.ok) throw Object.assign(new Error("Fehler " + a.status), { status: a.status }); return a;
+  }
+  /* Neueste App holen, wenn die gespeicherte älter ist; true = es gab eine neuere */
+  async function aktualisiere() {
+    const lager = await caches.open(LAGER), neu = await (await datei("stand.json")).json(), da = await lager.match(APP); if (!/^app-[0-9a-f]{64}\.html$/.test(neu.datei)) throw new Error("Unbekannte App-Datei"); if (da?.headers.get("x-datei") === neu.datei) return false;
+    const inhalt = await (await datei(neu.datei)).arrayBuffer(), pruef = [...new Uint8Array(await crypto.subtle.digest("SHA-256", inhalt))].map(b => b.toString(16).padStart(2, "0")).join("");
+    if (neu.datei !== `app-${pruef}.html`) throw new Error("Datei unvollständig geladen");
+    await lager.put(APP, new Response(inhalt, { headers: { "x-datei": neu.datei, "Content-Type": "text/html; charset=utf-8" } })); return !!da;
+  }
+  const warte = (text, knopf) => { $("#anmelden").hidden = true; $("#warten").hidden = false; $("#wartetext").textContent = text; $("#nochmal").hidden = !knopf; };
+  const formular = text => { $("#warten").hidden = true; $("#anmelden").hidden = false; $("#meldung").textContent = text || ""; $("#mail").focus(); };
+  async function start() {
+    if (!s) return formular();
+    warte("Einen Moment …"); const lager = await caches.open(LAGER); let da = await lager.match(APP);
+    if (!da) try { warte("App wird geladen, etwa 6 MB …"); await aktualisiere(); da = await lager.match(APP); }
+    catch (e) { return e.anmelden ? formular(e.message) : warte(e.status >= 400 && e.status < 500 ? "Für dieses Konto ist keine App da. Es ist nicht freigeschaltet, oder die App wurde noch nicht hochgeladen." : "Keine Verbindung. Die App muss einmal online geladen werden.", true); }
+    const text = await da.text();
+    window.KONTO = { ort: ORT, schluessel: SCHLUESSEL, mail: s.mail, token, aktualisiere, lager: LAGER,
+      async abmelden() { try { await anfrage("logout?scope=local", {}, await token()); } catch { /* offline: dann nur hier */ } await raeumen(); location.reload(); } };
+    document.open(); document.write(text); document.close();
+  }
+  $("#anmelden").addEventListener("submit", async ev => {
+    ev.preventDefault(); const k = $("#anmelden button"); k.disabled = true; $("#meldung").textContent = "";
+    try {
+      const a = await anfrage("token?grant_type=password", { email: $("#mail").value.trim(), password: $("#wort").value }), d = await a.json().catch(() => ({}));
+      if (!a.ok) return $("#meldung").textContent = a.status === 429 ? "Zu viele Versuche. Warte ein paar Minuten." : a.status < 500 ? "E-Mail oder Passwort stimmt nicht." : "Der Server antwortet nicht. Versuch es später noch einmal.";
+      if (localStorage.getItem(WER) && localStorage.getItem(WER) !== d.user.id) await raeumen();
+      merke(d); localStorage.setItem(WER, d.user.id); $("#wort").value = ""; await start();
+    } catch { $("#meldung").textContent = "Keine Verbindung zum Server."; } finally { k.disabled = false; }
+  });
+  $("#nochmal").addEventListener("click", start);
+  navigator.serviceWorker?.register("sw.js").catch(() => { /* dann eben nur online */ });
+  start();
+})();
+</script>
+</body>
+</html>
